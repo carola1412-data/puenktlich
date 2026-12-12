@@ -24,7 +24,13 @@ HEADER = [
 ]  # fmt: skip
 
 # (product, label prefix, how many lines, base chance a stop is on time)
-PRODUCTS = [("Zug", "R", 14, 0.90), ("Bus", "B", 16, 0.84), ("Tram", "T", 8, 0.88)]
+PRODUCTS = [
+    ("Zug", "R", 14, 0.90),
+    ("Bus", "B", 16, 0.84),
+    ("Tram", "T", 8, 0.88),
+    ("Metro", "M", 2, 0.95),
+    ("Schiff", "S", 3, 0.93),
+]
 STOPS_PER_JOURNEY = 6
 JOURNEYS_PER_HOUR = 2
 

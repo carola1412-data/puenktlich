@@ -10,6 +10,14 @@
   --axis: #c2c2c2;
   --border: rgba(11, 11, 11, 0.1);
   --series-1: #257de0;
+  --cat-1: #257de0;
+  --cat-2: #f47230;
+  --cat-3: #00b894;
+  --cat-4: #f2a600;
+  --cat-5: #ee7fac;
+  --cat-6: #008a17;
+  --cat-7: #6a4ce2;
+  --cat-8: #ec4647;
   --context: #b5b5b5;
   --warn-ink: #191919;
   --warn-bg: #fff4d6;
@@ -26,6 +34,14 @@
     --axis: #474747;
     --border: rgba(255, 255, 255, 0.1);
     --series-1: #338ced;
+    --cat-1: #338ced;
+    --cat-2: #e76624;
+    --cat-3: #00a888;
+    --cat-4: #d28e05;
+    --cat-5: #e24d8b;
+    --cat-6: #0aac23;
+    --cat-7: #9887ef;
+    --cat-8: #eb6263;
     --context: #5e5e5e;
     --warn-ink: #efefef;
     --warn-bg: #2b2410;
@@ -63,9 +79,10 @@ select, button { font: inherit; color: var(--text-primary); }
 .field.grow { flex: 1 1 280px; }
 .field small { font-size: 12px; opacity: 0.85; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; min-height: 36px; font-size: 14px; cursor: pointer; }
+.chip { display: inline-flex; align-items: center; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; min-height: 36px; font-size: 14px; cursor: pointer; }
 .chip:hover { background: var(--surface-2); }
-.chip[aria-pressed="true"] { background: var(--series-1); border-color: var(--series-1); color: #fff; font-weight: 600; }
+.chip[aria-pressed="true"] { background: var(--surface-2); border-color: var(--text-primary); font-weight: 600; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; flex: none; }
 select { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 7px 28px 7px 10px; min-height: 36px; font-size: 14px; }
 input[type="range"] { width: 200px; accent-color: var(--series-1); min-height: 36px; margin: 0; }
 output { color: var(--text-primary); font-weight: 600; margin-left: 4px; }
@@ -96,6 +113,7 @@ output { color: var(--text-primary); font-weight: 600; margin-left: 4px; }
 .legend:not(:empty) { margin-bottom: 6px; }
 .legend .key { display: inline-flex; align-items: center; gap: 7px; }
 .legend .key i { display: inline-block; width: 18px; height: 2px; border-radius: 1px; }
+.legend .key i.sq { width: 10px; height: 10px; border-radius: 3px; }
 .legend button { background: none; border: 0; padding: 0 4px; cursor: pointer; color: var(--text-secondary); font-size: 15px; line-height: 1; min-width: 24px; min-height: 24px; }
 .hint { color: var(--text-secondary); font-size: 12.5px; margin-top: 6px; }
 .hint:empty { display: none; }

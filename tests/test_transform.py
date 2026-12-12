@@ -114,3 +114,11 @@ def test_missing_columns_fail_clearly(data_dir, tmp_path):
     bad.write_text("A;B\n1;2\n")
     with pytest.raises(ValueError, match="missing expected columns"):
         transform.build(bad)
+
+
+def test_product_names_are_normalised(data_dir, sample_csv, tmp_path):
+    shouted = tmp_path / "shouted.csv"
+    shouted.write_text(sample_csv.read_text(encoding="utf-8").replace(";Tram;", ";TRAM;"), "utf-8")
+    transform.build(shouted)
+    df = staging(duckdb.connect())
+    assert set(df["product"]) == {"Tram", "Zug"}

@@ -78,3 +78,27 @@ def test_demo_is_deterministic_and_marked_synthetic(data_dir, tmp_path):
     assert a["meta"]["days_present"] == 2
     assert a["lines"]["rows"], "demo lines should clear the minimum-measurements filter"
     assert all(row[0].startswith("DEMO") for row in a["lines"]["rows"])
+
+
+def test_spellings_of_a_transport_type_are_merged_even_in_older_marts(data_dir):
+    """The feed spells 'Bus' and 'BUS'. Marts built before the fix may hold both."""
+    from puenktlich import config
+
+    part = config.mart_dir() / "operating_day=2026-01-24"
+    part.mkdir(parents=True)
+    import duckdb
+
+    duckdb.connect().execute(
+        f"""
+        COPY (SELECT * FROM (VALUES
+            ('BUS', 'X', 'X 1', 'arrival', 8, 10, 0, 10, 8, 1, 600, 900),
+            ('Bus', 'X', 'X 1', 'arrival', 8, 20, 1, 19, 15, 2, 1200, 1500)
+        ) AS t(product, operator_abbr, line_key, event_type, hour, n_events, n_cancelled,
+               n_measured, n_on_time, n_late, sum_delay_s, max_delay_s))
+        TO '{part}/data_0.parquet' (FORMAT parquet)
+        """
+    )
+    payload = export.build_payload(min_line_measured=1)
+    hourly = table(payload, "hourly")
+    assert [(r["product"], r["measured"], r["on_time"]) for r in hourly] == [("Bus", 29, 23)]
+    assert [r["product"] for r in table(payload, "lines")] == ["Bus"]

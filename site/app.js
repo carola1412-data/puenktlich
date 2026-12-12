@@ -15,6 +15,23 @@ const hourLabel = (h) => `${String(h).padStart(2, "0")}:00`;
 
 // Sequential ramp: one hue (blue), steps 100 -> 700 of the reference palette.
 const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
+// Each transport type has one fixed colour, in the order of the validated categorical palette, so
+// the colour follows the type and never changes with the filter. English labels for the feed's names.
+const TYPE_ORDER = ["Zug", "Bus", "Tram", "Metro", "Schiff", "Zahnradbahn", "Seilbahn", "Standseilbahn"];
+const TYPE_LABEL = {
+  Zug: "Train", Bus: "Bus", Tram: "Tram", Metro: "Metro", Schiff: "Boat", Zahnradbahn: "Cog railway",
+  Seilbahn: "Cable car", Standseilbahn: "Funicular",
+};
+const typeLabel = (p) => TYPE_LABEL[p] ?? p;
+const typeRank = (p) => { const i = TYPE_ORDER.indexOf(p); return i < 0 ? 99 : i; };
+const byType = (a, b) => typeRank(a) - typeRank(b) || a.localeCompare(b);
+// types outside the known list share the neutral grey: they are told apart by label, not colour
+const typeColor = (p) => (typeRank(p) < 8 ? `var(--cat-${typeRank(p) + 1})` : "var(--context)");
+function dot(product) {
+  const d = html("i", { class: "dot" });
+  d.style.background = typeColor(product);
+  return d;
+}
 const MIN_HOUR_STOPS = 5; // fewer measured stops than this in an hour: leave a gap, not a point
 const MIN_CELL_STOPS = 10; // same for heatmap cells
 const TOP_N = 15;
@@ -81,7 +98,9 @@ function filteredHourly() {
 }
 
 function scopeText() {
-  const what = state.products.size ? [...state.products].sort().join(" + ") : "All transport types";
+  const what = state.products.size
+    ? [...state.products].sort(byType).map(typeLabel).join(" + ")
+    : "All transport types";
   return `${what} · ${state.event === "arrival" ? "arrivals" : "departures"}`;
 }
 
@@ -169,13 +188,15 @@ function toggleProduct(p) {
 function drawChips() {
   const box = $("#f-types");
   box.replaceChildren();
-  const chip = (label, key, pressed) => {
-    const b = html("button", { type: "button", class: "chip", "aria-pressed": String(pressed) }, label);
+  const chip = (label, key, pressed, product) => {
+    const b = html("button", { type: "button", class: "chip", "aria-pressed": String(pressed) });
+    if (product) b.append(dot(product));
+    b.append(label);
     b.addEventListener("click", () => toggleProduct(key));
     return b;
   };
   box.append(chip("All", "all", !state.products.size));
-  for (const p of ALL_PRODUCTS) box.append(chip(p, p, state.products.has(p)));
+  for (const p of ALL_PRODUCTS) box.append(chip(typeLabel(p), p, state.products.has(p), p));
 }
 
 function drawTypes() {
@@ -185,12 +206,15 @@ function drawTypes() {
     `${state.event === "arrival" ? "Arrivals" : "Departures"} · all types are always shown here; select rows to filter everything else`;
   const rows = HOURLY.filter((r) => r.event === state.event);
   const list = [{ name: "All types", key: "all", t: totals(rows) }];
-  for (const [p, rs] of [...groupBy(rows, (r) => r.product).entries()].sort()) {
-    list.push({ name: p, key: p, t: totals(rs) });
+  const grouped = groupBy(rows, (r) => r.product);
+  for (const p of [...grouped.keys()].sort(byType)) {
+    list.push({ name: typeLabel(p), key: p, t: totals(grouped.get(p)) });
   }
   const cols = [
     { label: "Transport type", render: (r) => {
-        const b = html("button", { type: "button", "aria-pressed": String(isSelected(r)) }, r.name);
+        const b = html("button", { type: "button", "aria-pressed": String(isSelected(r)) });
+        if (r.key !== "all") b.append(dot(r.key));
+        b.append(r.name);
         b.addEventListener("click", () => toggleProduct(r.key));
         return b;
       } },
@@ -206,28 +230,45 @@ function drawTypes() {
 
 /* ---------- 1. on time by hour of day (line) ---------- */
 
-function hourSeries() {
-  const byHour = groupBy(filteredHourly(), (r) => r.hour);
-  const all = [...byHour.entries()]
-    .map(([h, rows]) => {
-      const t = totals(rows);
+function toPoints(rows) {
+  return [...groupBy(rows, (r) => r.hour).entries()]
+    .map(([h, rs]) => {
+      const t = totals(rs);
       return { h, v: onTimePct(t), m: t.measured, t };
     })
     .filter((p) => p.m >= MIN_HOUR_STOPS)
     .sort((a, b) => a.h - b.h);
+}
 
-  let line = [];
+// One line per transport type in scope (in the type's colour), over a grey line for all of them
+// combined. With a line selected: grey for all lines, the line itself in its type's colour.
+function hourSeries() {
+  const rows = filteredHourly();
+  const combined = toPoints(rows);
+  const series = [];
   if (state.line) {
-    const rows = LINE_HOURS.filter((r) => r.line === state.line && r.event === state.event);
-    line = [...groupBy(rows, (r) => r.hour).entries()]
-      .map(([h, rs]) => {
-        const t = { ...totals(rs.map((r) => ({ events: 0, cancelled: 0, ...r }))) };
-        return { h, v: onTimePct(t), m: t.measured, t };
-      })
-      .filter((p) => p.m >= MIN_HOUR_STOPS)
-      .sort((a, b) => a.h - b.h);
+    const profile = LINE_HOURS.filter((r) => r.line === state.line && r.event === state.event)
+      .map((r) => ({ events: 0, cancelled: 0, ...r }));
+    const info = LINES.find((r) => r.line === state.line && r.event === state.event);
+    series.push({ key: "all", label: "All lines", color: "var(--context)", context: true, points: combined });
+    series.push({ key: state.line, label: state.line, selected: true,
+      color: info ? typeColor(info.product) : "var(--series-1)", points: toPoints(profile) });
+  } else {
+    const types = [...new Set(rows.map((r) => r.product))].sort(byType);
+    if (types.length > 1) {
+      series.push({ key: "all", context: true, color: "var(--context)", points: combined,
+        label: state.products.size ? "Selected types combined" : "All types combined" });
+      for (const p of types) {
+        series.push({ key: p, label: typeLabel(p), color: typeColor(p),
+          points: toPoints(rows.filter((r) => r.product === p)) });
+      }
+    } else {
+      series.push({ key: "all", points: combined,
+        label: types.length ? typeLabel(types[0]) : "All",
+        color: types.length ? typeColor(types[0]) : "var(--series-1)" });
+    }
   }
-  return { all, line };
+  return { combined, series };
 }
 
 function segments(points) {
@@ -253,40 +294,39 @@ function drawHours() {
   hint.textContent = "";
   $("#hours-sub").textContent = `${scopeText()} · share of stops under ${META.on_time_minutes} min late`;
 
-  const { all, line } = hourSeries();
-  if (!all.length) {
+  const { combined, series } = hourSeries();
+  if (!combined.length) {
     body.append(emptyState("No measured stops for this selection."));
     return;
   }
 
-  if (state.line) {
-    const key = (color, label) => {
-      const i = html("i");
-      i.style.background = color;
-      return html("span", { class: "key" }, [i, label]);
-    };
-    const clear = html("button", { type: "button", "aria-label": `Stop comparing ${state.line}` }, "×");
-    clear.addEventListener("click", () => selectLine(null));
-    legend.append(key("var(--context)", "All lines"), html("span", { class: "key" }, [
-      key("var(--series-1)", state.line), clear,
-    ]));
-    if (!line.length) {
-      hint.textContent = `No hour-by-hour profile for ${state.line}: it has too few measured stops here, or is not among the busiest lines in the export.`;
+  if (series.length > 1) {
+    for (const s of series) {
+      const swatch = html("i");
+      swatch.style.background = s.color;
+      const key = html("span", { class: "key" }, [swatch, s.label]);
+      if (s.selected) {
+        const clear = html("button", { type: "button", "aria-label": `Stop comparing ${s.label}` }, "×");
+        clear.addEventListener("click", () => selectLine(null));
+        key.append(clear);
+      }
+      legend.append(key);
     }
+  }
+  const picked = series.find((s) => s.selected);
+  if (picked && !picked.points.length) {
+    hint.textContent = `No hour-by-hour profile for ${picked.label}: it has too few measured stops here, or is not among the busiest lines in the export.`;
   }
 
   if (state.table.hours) {
-    const byH = new Map(line.map((p) => [p.h, p]));
-    const cols = [
-      { label: "Hour", render: (p) => hourLabel(p.h) },
-      { label: "On time", render: (p) => fmtPct(p.v) },
-      { label: "Mean delay", render: (p) => fmtMin(meanDelayMin(p.t)) },
-      { label: "Measured stops", render: (p) => fmtInt(p.m) },
-    ];
-    if (state.line) {
-      cols.push({ label: `${state.line}: on time`, render: (p) => fmtPct(byH.get(p.h)?.v ?? null) });
-    }
-    body.append(...tableView(cols, all));
+    const lookup = series.map((s) => new Map(s.points.map((p) => [p.h, p])));
+    const cols = [{ label: "Hour", render: (p) => hourLabel(p.h) }];
+    series.forEach((s, i) => cols.push({ label: `${s.label}: on time`, render: (p) => fmtPct(lookup[i].get(p.h)?.v ?? null) }));
+    cols.push(
+      { label: "Mean delay (all shown)", render: (p) => fmtMin(meanDelayMin(p.t)) },
+      { label: "Measured stops (all shown)", render: (p) => fmtInt(p.m) },
+    );
+    body.append(...tableView(cols, combined));
     return;
   }
 
@@ -296,10 +336,10 @@ function drawHours() {
   const iw = W - m.l - m.r;
   const ih = H - m.t - m.b;
 
-  const values = [...all, ...line].map((p) => p.v);
+  const values = series.flatMap((s) => s.points.map((p) => p.v));
   const lo = Math.max(0, Math.floor((Math.min(...values) - 5) / 5) * 5);
   const hi = Math.max(...values) > 96 ? 100 : Math.min(100, Math.ceil((Math.max(...values) + 3) / 5) * 5);
-  const hours = all.map((p) => p.h);
+  const hours = combined.map((p) => p.h);
   let x0 = Math.min(...hours);
   let x1 = Math.max(...hours);
   if (x0 === x1) { x0 -= 1; x1 += 1; }
@@ -322,27 +362,21 @@ function drawHours() {
     root.append(svg("text", { x: X(h), y: H - 8, "text-anchor": "middle" }, hourLabel(h)));
   }
 
-  const draw = (points, color) => {
-    for (const seg of segments(points)) {
+  for (const s of series) {
+    for (const seg of segments(s.points)) {
       if (seg.length > 1) {
         const d = seg.map((p, i) => `${i ? "L" : "M"}${X(p.h).toFixed(1)},${Y(p.v).toFixed(1)}`).join("");
-        root.append(svg("path", { d, fill: "none", stroke: color, "stroke-width": 2,
+        root.append(svg("path", { d, fill: "none", stroke: s.color, "stroke-width": 2,
           "stroke-linejoin": "round", "stroke-linecap": "round" }));
       }
     }
-    // end markers, with a 2px ring in the surface colour so they stay legible over the line
-    for (const seg of segments(points)) {
+    // end markers with a 2px ring in the surface colour so they stay legible over the lines
+    for (const seg of segments(s.points)) {
       for (const p of seg.length > 1 ? [seg[seg.length - 1]] : seg) {
-        root.append(svg("circle", { cx: X(p.h), cy: Y(p.v), r: 4, fill: color,
+        root.append(svg("circle", { cx: X(p.h), cy: Y(p.v), r: 4, fill: s.color,
           stroke: "var(--surface-1)", "stroke-width": 2 }));
       }
     }
-  };
-  if (state.line) {
-    draw(all, "var(--context)");
-    draw(line, "var(--series-1)");
-  } else {
-    draw(all, "var(--series-1)");
   }
 
   // hover layer: a crosshair that snaps to the nearest hour, one tooltip for every series
@@ -353,28 +387,22 @@ function drawHours() {
   overlay.addEventListener("pointermove", (evt) => {
     const box = root.getBoundingClientRect();
     const px = ((evt.clientX - box.left) / box.width) * W;
-    const near = all.reduce((best, p) => (Math.abs(X(p.h) - px) < Math.abs(X(best.h) - px) ? p : best));
-    const mine = line.find((p) => p.h === near.h);
+    const near = combined.reduce((best, p) => (Math.abs(X(p.h) - px) < Math.abs(X(best.h) - px) ? p : best));
     cross.setAttribute("x1", X(near.h));
     cross.setAttribute("x2", X(near.h));
     cross.setAttribute("visibility", "visible");
     dots.replaceChildren();
     const rows = [];
-    const addDot = (p, color) =>
-      dots.append(svg("circle", { cx: X(p.h), cy: Y(p.v), r: 4.5, fill: color,
+    for (const s of series) {
+      const p = s.points.find((q) => q.h === near.h);
+      if (!p) continue;
+      dots.append(svg("circle", { cx: X(p.h), cy: Y(p.v), r: 4.5, fill: s.color,
         stroke: "var(--surface-1)", "stroke-width": 2 }));
-    if (state.line) {
-      addDot(near, "var(--context)");
-      if (mine) addDot(mine, "var(--series-1)");
-      rows.push({ color: "var(--context)", value: fmtPct(near.v), name: "All lines" });
-      if (mine) rows.push({ color: "var(--series-1)", value: fmtPct(mine.v), name: state.line });
-    } else {
-      addDot(near, "var(--series-1)");
-      rows.push({ color: "var(--series-1)", value: fmtPct(near.v), name: "on time" });
+      rows.push({ color: s.color, value: fmtPct(p.v), name: series.length > 1 ? s.label : "on time", p });
     }
     dots.setAttribute("visibility", "visible");
-    const note = state.line
-      ? `${fmtInt(near.m)} measured stops on all lines${mine ? `, ${fmtInt(mine.m)} on ${state.line}` : ""}`
+    const note = series.length > 1
+      ? `${fmtInt(near.m)} measured stops in all shown${picked?.points.find((q) => q.h === near.h) ? `, ${fmtInt(picked.points.find((q) => q.h === near.h).m)} on ${picked.label}` : ""}`
       : `${fmtInt(near.m)} measured stops · mean delay ${fmtMin(meanDelayMin(near.t))}`;
     showTip(evt, `${hourLabel(near.h)} to ${String(near.h).padStart(2, "0")}:59`, rows, note);
   });
@@ -425,7 +453,7 @@ function drawLines() {
           b.addEventListener("click", () => selectLine(r.line));
           return b;
         } },
-      { label: "Type", render: (r) => r.product },
+      { label: "Type", render: (r) => html("span", {}, [dot(r.product), typeLabel(r.product)]) },
       { label: "Measured stops", render: (r) => fmtInt(r.measured) },
       { label: "On time", render: (r) => fmtPct(onTimePct(r.t)) },
       { label: `Late (${META.late_minutes}+ min)`, render: (r) => fmtPct(latePct(r.t)) },
@@ -459,6 +487,8 @@ function drawLines() {
     const rad = Math.min(4, w);
     // square at the baseline, 4px rounded at the data end
     const d = `M${m.l},${y} h${w - rad} a${rad},${rad} 0 0 1 ${rad},${rad} v${barH - 2 * rad} a${rad},${rad} 0 0 1 ${-rad},${rad} h${-(w - rad)} z`;
+    const bar = svg("path", { class: "bar", d });
+    bar.style.fill = typeColor(r.product);
     const g = svg("g", { class: `bar-row${r.line === state.line ? " is-selected" : ""}`, tabindex: 0,
       role: "button", "aria-pressed": String(r.line === state.line),
       "aria-label": `${r.line}: ${fmtPct(r.notOn)} of stops not on time. Compare by hour.` });
@@ -466,11 +496,11 @@ function drawLines() {
     g.append(
       svg("rect", { class: "hit", x: 0, y: m.t + i * rowH, width: W, height: rowH }),
       svg("text", { class: "name lbl-strong", x: m.l - 10, y: y + barH / 2 + 4, "text-anchor": "end" }, name),
-      svg("path", { class: "bar", d }),
+      bar,
       svg("text", { class: "lbl-strong", x: m.l + w + 8, y: y + barH / 2 + 4 }, fmtPct(r.notOn)),
     );
     const tipRows = [{ value: fmtPct(r.notOn), name: `not on time (${META.on_time_minutes}+ min)` }];
-    const detail = `${r.product} · ${fmtInt(r.measured)} measured stops · mean delay ${fmtMin(meanDelayMin(r.t))} · select to compare by hour`;
+    const detail = `${typeLabel(r.product)} · ${fmtInt(r.measured)} measured stops · mean delay ${fmtMin(meanDelayMin(r.t))} · select to compare by hour`;
     g.addEventListener("pointermove", (evt) => showTip(evt, r.line, tipRows, detail));
     g.addEventListener("pointerleave", hideTip);
     g.addEventListener("click", () => selectLine(r.line));
@@ -479,6 +509,14 @@ function drawLines() {
     });
     root.append(g);
   });
+  const present = [...new Set(rows.map((r) => r.product))].sort(byType);
+  if (present.length > 1) {
+    body.append(html("div", { class: "legend" }, present.map((p) => {
+      const sw = html("i", { class: "sq" });
+      sw.style.background = typeColor(p);
+      return html("span", { class: "key" }, [sw, typeLabel(p)]);
+    })));
+  }
   body.append(root);
   if (list.length > rows.length) {
     body.append(html("p", { class: "hint" }, `Showing ${rows.length} of ${fmtInt(list.length)} lines. The table view lists them all.`));
@@ -604,7 +642,7 @@ function fillMeta() {
 }
 
 function initControls(products) {
-  ALL_PRODUCTS = products;
+  ALL_PRODUCTS = [...products].sort(byType);
   drawChips();
   for (const input of document.querySelectorAll('input[name="event"]')) {
     input.addEventListener("change", () => { state.event = input.value; drawAll(); });

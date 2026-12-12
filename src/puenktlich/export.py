@@ -18,6 +18,7 @@ from pathlib import Path
 import duckdb
 
 from . import config
+from .transform import product_sql
 
 SOURCE = (
     "opentransportdata.swiss, Ist-Daten (actual data) v2, published by SBB and partners. "
@@ -57,7 +58,7 @@ def build_payload(
     hourly = _rows(
         con,
         f"""
-        SELECT operating_day, coalesce(product, 'Unknown'), event_type, hour,
+        SELECT operating_day, {product_sql("product")} AS product, event_type, hour,
                sum(n_events)::BIGINT, sum(n_cancelled)::BIGINT, sum(n_measured)::BIGINT,
                sum(n_on_time)::BIGINT, sum(n_late)::BIGINT, sum(sum_delay_s)::BIGINT
         FROM {mart} WHERE operating_day BETWEEN ? AND ?
@@ -69,7 +70,7 @@ def build_payload(
     lines = _rows(
         con,
         f"""
-        SELECT line_key, coalesce(arg_max(product, n_measured), 'Unknown'), event_type,
+        SELECT line_key, arg_max({product_sql("product")}, n_measured), event_type,
                sum(n_events)::BIGINT, sum(n_cancelled)::BIGINT, sum(n_measured)::BIGINT,
                sum(n_on_time)::BIGINT, sum(n_late)::BIGINT, sum(sum_delay_s)::BIGINT
         FROM {mart} WHERE operating_day BETWEEN ? AND ?

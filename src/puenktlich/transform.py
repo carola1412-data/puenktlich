@@ -82,6 +82,15 @@ def _bool(col: str) -> str:
     return f"lower(coalesce(trim({col}), '')) = 'true'"
 
 
+def product_sql(col: str) -> str:
+    """Product (transport type) with one spelling: the feed has both 'BUS' and 'Bus'."""
+    v = f"trim({col})"
+    return (
+        f"CASE WHEN NULLIF({v}, '') IS NULL THEN 'Unknown' "
+        f"ELSE upper(left({v}, 1)) || lower(substr({v}, 2)) END"
+    )
+
+
 def events_sql(path: Path, delimiter: str | None = None) -> str:
     """SELECT producing one row per scheduled stop event (arrival or departure)."""
     actual = ", ".join(f"'{s}'" for s in config.ACTUAL_STATUSES)
@@ -104,7 +113,7 @@ def events_sql(path: Path, delimiter: str | None = None) -> str:
             FAHRT_BEZEICHNER AS journey_id,
             BETREIBER_ID AS operator_id,
             BETREIBER_ABK AS operator_abbr,
-            PRODUKT_ID AS product,
+            {product_sql("PRODUKT_ID")} AS product,
             LINIEN_ID AS line_id,
             LINIEN_TEXT AS line_text,
             VERKEHRSMITTEL_TEXT AS transport_text,
