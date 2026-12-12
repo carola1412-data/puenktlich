@@ -1,4 +1,4 @@
-.PHONY: install test lint fetch build dashboard sample
+.PHONY: install test lint fetch build dashboard sample site
 
 install:
 	pip install -e ".[dev]"
@@ -24,3 +24,8 @@ dashboard:
 sample:
 	PUENKTLICH_DATA_DIR=data-sample puenktlich build --csv tests/fixtures/sample_istdaten.csv
 	PUENKTLICH_DATA_DIR=data-sample puenktlich dashboard
+
+# Demo data through the real pipeline, then serve the static page on http://localhost:8000
+site:
+	puenktlich demo
+	python -m http.server -d site 8000

@@ -1,0 +1,90 @@
+name: Update site
+
+# Every day: add the newest day(s) of data to a rolling 30-day window, rebuild the JSON the page
+# reads, and publish site/ to GitHub Pages. The window lives in a cache between runs, so a normal
+# run only downloads one new day.
+#
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Window length in days"
+        default: "30"
+  push:
+    branches: [main]
+    paths: ["site/**", "src/**", ".github/workflows/pages.yml"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  WINDOW_DAYS: ${{ github.event.inputs.days || '30' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -e .
+
+      - name: Restore the data window
+        uses: actions/cache/restore@v4
+        with:
+          path: data/marts
+          key: marts-${{ github.run_id }}
+          restore-keys: marts-
+
+      # At most 10 new days per run (newest first): an empty cache fills up over a few runs
+      # instead of risking one run that is too long to finish.
+      # If the portal cannot be reached or its format changed, say so loudly but keep going, so
+      # the site still publishes whatever data it has (or the labelled demo data).
+      - name: Add new days
+        run: |
+          puenktlich update --days "$WINDOW_DAYS" --max-new 10 \
+            || echo "::warning title=Data update failed::See the log of this step. Publishing the data already in the window."
+
+      # Save progress even if a later day failed, so the next run does not start over.
+      - name: Save the data window
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: data/marts
+          key: marts-${{ github.run_id }}
+
+      - name: Export the JSON for the page
+        run: |
+          puenktlich export --out site/data --days "$WINDOW_DAYS" \
+            || echo "::warning title=No real data yet::Publishing the committed demo data, which the page labels as such."
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

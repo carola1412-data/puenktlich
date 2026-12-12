@@ -1,6 +1,7 @@
 # Data (large, reproducible with `puenktlich fetch` + `puenktlich build`)
 data/
 data-sample/
+data-demo/
 
 # Python
 __pycache__/

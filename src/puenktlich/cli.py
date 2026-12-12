@@ -1,4 +1,4 @@
-"""Command line: fetch raw files, build staging + marts, launch the dashboard."""
+"""Command line: fetch, build, update, export the static site data, launch the dashboard."""
 
 from __future__ import annotations
 
@@ -42,6 +42,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
     build.add_argument("--delimiter", default=None, help="CSV delimiter (default: auto-detect)")
 
+    update = sub.add_parser(
+        "update", help="keep the mart for the last N days, one day at a time (used by CI)"
+    )
+    update.add_argument("--days", type=int, default=30, help="window length in days (default 30)")
+    update.add_argument(
+        "--max-new",
+        type=int,
+        default=None,
+        help="process at most N new days per run (newest first)",
+    )
+
+    export = sub.add_parser("export", help="write the JSON file for the static site")
+    export.add_argument("--out", type=Path, default=Path("site/data"), help="output folder")
+    export.add_argument("--days", type=int, default=30, help="window length in days (default 30)")
+    export.add_argument(
+        "--demo", action="store_true", help="mark the data as synthetic demo data in the output"
+    )
+
+    demo = sub.add_parser(
+        "demo", help="build the site data from synthetic demo data (uses ./data-demo)"
+    )
+    demo.add_argument("--out", type=Path, default=Path("site/data"), help="output folder")
+    demo.add_argument("--days", type=int, default=30)
+
     sub.add_parser("dashboard", help="open the Streamlit dashboard")
     return p
 
@@ -76,6 +100,40 @@ def main(argv: list[str] | None = None) -> int:
         for path in files:
             days = transform.build(path, args.delimiter)
             print(f"built {path.name}: {', '.join(d.isoformat() for d in days)}")
+        return 0
+
+    if args.command == "update":
+        import requests
+
+        from . import pipeline
+
+        try:
+            done = pipeline.update(args.days, args.max_new)
+        except (requests.RequestException, RuntimeError) as exc:
+            print(f"update failed: {exc}", file=sys.stderr)
+            return 1
+        print(f"processed {len(done)} new day(s): {', '.join(d.isoformat() for d in done) or '-'}")
+        return 0
+
+    if args.command == "export":
+        from . import export
+
+        try:
+            path = export.export(args.out, days=args.days, demo=args.demo)
+        except RuntimeError as exc:
+            print(f"export failed: {exc}", file=sys.stderr)
+            return 1
+        print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
+        return 0
+
+    if args.command == "demo":
+        import os
+
+        os.environ["PUENKTLICH_DATA_DIR"] = "data-demo"  # never touch real data
+        from . import demo
+
+        path = demo.build_demo(args.out, days=args.days)
+        print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB), synthetic demo data")
         return 0
 
     if args.command == "dashboard":
