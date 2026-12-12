@@ -6,9 +6,15 @@ import os
 from pathlib import Path
 
 # --- Source ------------------------------------------------------------------------------
-# CKAN API of the portal that publishes the daily "Ist-Daten" (actual data) files.
-# Version 1 of the dataset was discontinued on 30 June 2026; version 2 is the live one.
-CKAN_PACKAGE_URL = "https://data.opentransportdata.swiss/api/3/action/package_show?id=ist-daten-v2"
+# Catalog APIs (CKAN) that list the daily "Ist-Daten" (actual data) files, tried in order.
+# The first is the portal that hosts the files; the second is the opendata.swiss catalog, which
+# lists the same files. Version 1 of the dataset was discontinued on 30 June 2026; v2 is live.
+CATALOG_URLS = (
+    "https://data.opentransportdata.swiss/api/3/action/package_show?id=ist-daten-v2",
+    "https://ckan.opendata.swiss/api/3/action/package_show?id=ist-daten-v2",
+)
+# Identify ourselves, as public APIs expect, instead of the default script user agent.
+USER_AGENT = "puenktlich/0.1 (+https://github.com/carola1412-data/puenktlich)"
 
 # --- Metric definitions ------------------------------------------------------------------
 # A stop event counts as "on time" when its delay is strictly below this many seconds.

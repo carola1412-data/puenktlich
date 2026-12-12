@@ -27,34 +27,67 @@ class Resource:
 
 def _session() -> requests.Session:
     session = requests.Session()
+    session.headers.update({"User-Agent": config.USER_AGENT, "Accept": "application/json, */*"})
     retry = Retry(total=4, backoff_factor=1.5, status_forcelist=(429, 500, 502, 503, 504))
     session.mount("https://", HTTPAdapter(max_retries=retry))
     return session
 
 
+def _strings(value) -> list[str]:
+    """All text in a CKAN field, which may be a string or a dict of translations."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [v for v in value.values() if isinstance(v, str)]
+    return []
+
+
 def parse_resources(package: dict) -> list[Resource]:
     """Extract the daily CSV resources from a CKAN ``package_show`` response.
 
-    The day is read from the file name (``YYYY-MM-DD_istdaten.csv``), which is how the
-    portal names its daily files. Resources that do not match are ignored.
+    The day is read from the file name (``YYYY-MM-DD_istdaten.csv``), which is how the portal
+    names its daily files. Both catalogs are understood: opendata.swiss may carry the address in
+    ``download_url`` and the name as a dict of translations. Other resources are ignored.
     """
     found: dict[dt.date, Resource] = {}
     for res in package["result"]["resources"]:
-        url = res.get("url") or ""
-        for candidate in (url, res.get("name") or "", res.get("title") or ""):
-            match = _DAY_RE.search(candidate)
-            if match:
+        urls = [u for key in ("download_url", "url", "access_url") for u in _strings(res.get(key))]
+        texts = [x for key in ("download_url", "url", "access_url", "identifier", "name", "title")
+                 for x in _strings(res.get(key))]  # fmt: skip
+        for text in texts:
+            match = _DAY_RE.search(text)
+            if match and urls:
                 day = dt.date.fromisoformat(match.group(1))
-                found[day] = Resource(day=day, url=url)
+                found[day] = Resource(day=day, url=urls[0])
                 break
     return [found[d] for d in sorted(found)]
 
 
+def _describe(exc: Exception) -> str:
+    """One line saying what went wrong, including a hint of what the server answered."""
+    response = getattr(exc, "response", None)
+    if response is None:
+        return f"{type(exc).__name__}: {exc}"
+    body = " ".join(response.text.split())[:160]
+    return f"HTTP {response.status_code} {response.reason or ''}: {body}".strip()
+
+
 def list_resources(session: requests.Session | None = None) -> list[Resource]:
+    """List the daily files from the first catalog that answers with at least one of them."""
     session = session or _session()
-    response = session.get(config.CKAN_PACKAGE_URL, timeout=60)
-    response.raise_for_status()
-    return parse_resources(response.json())
+    problems = []
+    for url in config.CATALOG_URLS:
+        try:
+            response = session.get(url, timeout=60)
+            response.raise_for_status()
+            resources = parse_resources(response.json())
+        except (requests.RequestException, ValueError, KeyError) as exc:
+            problems.append(f"{url} -> {_describe(exc)}")
+            continue
+        if resources:
+            return resources
+        problems.append(f"{url} -> answered, but lists no daily Ist-Daten files")
+    raise RuntimeError("Could not list the daily files:\n  " + "\n  ".join(problems))
 
 
 def raw_path(day: dt.date) -> Path:
@@ -70,7 +103,11 @@ def download(resource: Resource, session: requests.Session | None = None) -> Pat
     partial = dest.with_suffix(".csv.part")
     session = session or _session()
     with session.get(resource.url, stream=True, timeout=120) as response:
-        response.raise_for_status()
+        if not response.ok:
+            raise RuntimeError(
+                f"Download of {resource.day} failed: {resource.url} -> "
+                f"HTTP {response.status_code} {response.reason or ''}"
+            )
         with partial.open("wb") as fh:
             for chunk in response.iter_content(chunk_size=1 << 20):
                 fh.write(chunk)
