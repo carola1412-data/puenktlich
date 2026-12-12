@@ -19,8 +19,9 @@ const MIN_HOUR_STOPS = 5; // fewer measured stops than this in an hour: leave a 
 const MIN_CELL_STOPS = 10; // same for heatmap cells
 const TOP_N = 15;
 
-const state = { product: "all", event: "arrival", minStops: 100, line: null, table: {} };
-let META, HOURLY, LINES, LINE_HOURS;
+const state = { products: new Set(), event: "arrival", minStops: 100, line: null, table: {} };
+let META, HOURLY, LINES, LINE_HOURS, ALL_PRODUCTS;
+const typeMatch = (p) => !state.products.size || state.products.has(p);
 
 /* ---------- helpers ---------- */
 
@@ -76,13 +77,11 @@ const isDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
 const niceCeil = (v, step) => Math.max(step, Math.ceil(v / step) * step);
 
 function filteredHourly() {
-  return HOURLY.filter(
-    (r) => r.event === state.event && (state.product === "all" || r.product === state.product),
-  );
+  return HOURLY.filter((r) => r.event === state.event && typeMatch(r.product));
 }
 
 function scopeText() {
-  const what = state.product === "all" ? "All transport types" : state.product;
+  const what = state.products.size ? [...state.products].sort().join(" + ") : "All transport types";
   return `${what} · ${state.event === "arrival" ? "arrivals" : "departures"}`;
 }
 
@@ -122,10 +121,10 @@ const hideTip = () => {
 
 /* ---------- table view ---------- */
 
-function tableView(columns, rows, note) {
+function tableView(columns, rows, note, rowClass) {
   const head = html("tr", {}, columns.map((c) => html("th", { scope: "col" }, c.label)));
   const body = rows.map((r) =>
-    html("tr", {}, columns.map((c) => {
+    html("tr", rowClass && rowClass(r) ? { class: rowClass(r) } : {}, columns.map((c) => {
       const cell = html("td");
       const content = c.render(r);
       cell.append(content);
@@ -154,6 +153,55 @@ function drawKpis() {
   $("#k-late-label").textContent = `Late (${META.late_minutes} min or more)`;
   $("#k-late").textContent = fmtPct(latePct(t));
   $("#k-cancel").textContent = fmtPct(cancelledPct(t));
+}
+
+/* ---------- transport types side by side ---------- */
+
+function toggleProduct(p) {
+  if (p === "all") state.products.clear();
+  else if (state.products.has(p)) state.products.delete(p);
+  else state.products.add(p);
+  if (state.products.size === ALL_PRODUCTS.length) state.products.clear(); // every type = all
+  drawChips();
+  drawAll();
+}
+
+function drawChips() {
+  const box = $("#f-types");
+  box.replaceChildren();
+  const chip = (label, key, pressed) => {
+    const b = html("button", { type: "button", class: "chip", "aria-pressed": String(pressed) }, label);
+    b.addEventListener("click", () => toggleProduct(key));
+    return b;
+  };
+  box.append(chip("All", "all", !state.products.size));
+  for (const p of ALL_PRODUCTS) box.append(chip(p, p, state.products.has(p)));
+}
+
+function drawTypes() {
+  const body = $("#types-body");
+  body.replaceChildren();
+  $("#types-sub").textContent =
+    `${state.event === "arrival" ? "Arrivals" : "Departures"} · all types are always shown here; select rows to filter everything else`;
+  const rows = HOURLY.filter((r) => r.event === state.event);
+  const list = [{ name: "All types", key: "all", t: totals(rows) }];
+  for (const [p, rs] of [...groupBy(rows, (r) => r.product).entries()].sort()) {
+    list.push({ name: p, key: p, t: totals(rs) });
+  }
+  const cols = [
+    { label: "Transport type", render: (r) => {
+        const b = html("button", { type: "button", "aria-pressed": String(isSelected(r)) }, r.name);
+        b.addEventListener("click", () => toggleProduct(r.key));
+        return b;
+      } },
+    { label: "Measured stops", render: (r) => fmtInt(r.t.measured) },
+    { label: "On time", render: (r) => fmtPct(onTimePct(r.t)) },
+    { label: "Mean delay", render: (r) => fmtMin(meanDelayMin(r.t)) },
+    { label: `Late (${META.late_minutes}+ min)`, render: (r) => fmtPct(latePct(r.t)) },
+    { label: "Cancelled", render: (r) => fmtPct(cancelledPct(r.t)) },
+  ];
+  const isSelected = (r) => (r.key === "all" ? !state.products.size : state.products.has(r.key));
+  body.append(...tableView(cols, list, null, (r) => (isSelected(r) ? "is-selected" : "")));
 }
 
 /* ---------- 1. on time by hour of day (line) ---------- */
@@ -345,7 +393,7 @@ function rankedLines() {
   return LINES.filter(
     (r) =>
       r.event === state.event &&
-      (state.product === "all" || r.product === state.product) &&
+      typeMatch(r.product) &&
       r.measured >= state.minStops,
   )
     .map((r) => ({ ...r, t: totals([r]), notOn: notOnTimePct(totals([r])) }))
@@ -532,6 +580,7 @@ function drawHeat() {
 
 function drawAll() {
   drawKpis();
+  drawTypes();
   drawHours();
   drawLines();
   drawHeat();
@@ -555,10 +604,8 @@ function fillMeta() {
 }
 
 function initControls(products) {
-  const sel = $("#f-product");
-  sel.append(html("option", { value: "all" }, "All transport types"));
-  for (const p of products) sel.append(html("option", { value: p }, p));
-  sel.addEventListener("change", () => { state.product = sel.value; drawAll(); });
+  ALL_PRODUCTS = products;
+  drawChips();
   for (const input of document.querySelectorAll('input[name="event"]')) {
     input.addEventListener("change", () => { state.event = input.value; drawAll(); });
   }

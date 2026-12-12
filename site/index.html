@@ -26,10 +26,10 @@
     <p class="error" id="error" role="alert" hidden></p>
 
     <section class="filters" aria-label="Filters">
-      <label class="field">
-        <span>Transport type</span>
-        <select id="f-product"></select>
-      </label>
+      <div class="field grow" role="group" aria-labelledby="f-type-label">
+        <span id="f-type-label">Transport type <small>(pick one or several)</small></span>
+        <div class="chips" id="f-types"></div>
+      </div>
       <div class="field" role="radiogroup" aria-labelledby="f-event-label">
         <span id="f-event-label">Measured at</span>
         <div class="seg">
@@ -64,6 +64,16 @@
         <p class="value" id="k-cancel">–</p>
         <p class="note">of scheduled stops</p>
       </article>
+    </section>
+
+    <section class="card" id="card-types">
+      <header>
+        <div>
+          <h2>Transport types side by side</h2>
+          <p class="card-sub" id="types-sub"></p>
+        </div>
+      </header>
+      <div class="body" id="types-body"></div>
     </section>
 
     <section class="card" id="card-hours">

@@ -10,7 +10,7 @@ Open-data pipeline on Swiss public transport punctuality (SBB / opentransportdat
 
 1. **Fetches** the daily *Ist-Daten* (actual data) files: one row per stop of every journey, with scheduled vs. actual times, for trains, buses, trams and boats across Switzerland.
 2. **Transforms** them into a clean table of stop events, then into a small aggregate of delays per day, line, hour and event type.
-3. **Publishes** a static page (plain HTML, CSS and SVG, no framework) with punctuality by hour of day, a ranking of lines, and a weekday × hour heatmap. Every chart has a table view, and the page follows the light or dark setting of the device.
+3. **Publishes** a static page (plain HTML, CSS and SVG, no framework) with punctuality by hour of day, a ranking of lines, a weekday × hour heatmap and a comparison of transport types; every figure and table follows the transport-type filter. Every chart has a table view, and the page follows the light or dark setting of the device.
 
 A Streamlit dashboard is included as well, for exploring the full data locally.
 
@@ -86,7 +86,7 @@ This project is independent and not affiliated with SBB.
 
 - The code follows the documented v2 schema and is covered by tests on a small hand-made file and on the synthetic demo data. **It has not yet been run against a full real daily file, and the daily workflow has not yet run on GitHub.** The first things to check on real data are the distribution of `AN_PROGNOSE_STATUS` / `AB_PROGNOSE_STATUS` (which values count as a measurement is the key assumption; see `ACTUAL_STATUSES` in `config.py`), the way the catalog lists the daily files, and how long a day takes to process on a CI runner. The first automated run on GitHub was answered with `403 Forbidden` by the portal's API. The downloader now identifies itself with a proper user agent and falls back to the opendata.swiss catalog, which lists the same files; whether that is enough is not yet confirmed, and if it fails the error names what each catalog answered.
 - Stop-level, not passenger-weighted: a delay at a quiet halt weighs as much as one at Zürich HB.
-- The static page shows the last 30 days as a whole, with filters for transport type and arrival/departure. Hour-by-hour profiles are exported for the 400 busiest lines only.
+- The static page shows the last 30 days as a whole, with filters for transport type (one, several or all together) and arrival/departure, plus a table that compares the transport types side by side. Hour-by-hour profiles are exported for the 400 busiest lines only.
 - Daylight-saving transitions are not handled specially.
 - Journeys that are only partly cancelled or diverted have no flag in the source and are not distinguished.
 
